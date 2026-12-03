@@ -1,2 +1,301 @@
-import{mkdirSync,readdirSync,readFileSync,writeFileSync}from'node:fs';import{join}from'node:path';const I=process.env.MAKEFUN_INPUT_DIR??'/input',O=process.env.MAKEFUN_OUTPUT_DIR??'/output';const TOK=/\s*(?:(\d+(?:\.\d+)?)|("(?:[^"]|"")*")|(\$?[A-Z]\$?\d+(?::\$?[A-Z]\$?\d+)?)(?![\w.(])|([A-Za-z_][\w.]*)|(<>|<=|>=|[-+*/^&=<>%(),]))/y;const at=s=>[s.charCodeAt(0)-64,+s.slice(1)],fl=Math.floor;function parse(src){const ts=[];let m,i=0;TOK.lastIndex=0;while(TOK.lastIndex<src.length&&(m=TOK.exec(src)))ts.push([...m]);const op=v=>ts[i]?.[5]===v,bin=(next,ops)=>()=>{let a=next();while(ts[i]&&ops.includes(ts[i][5]))a=['b',ts[i++][5],a,next()];return a},prim=()=>{const t=ts[i++];if(!t)return null;if(t[1])return['l',+t[1]];if(t[2])return['l',t[2].slice(1,-1).replaceAll('""','"')];if(t[3]){const[p,q=p]=t[3].replaceAll('$','').split(':').map(at);return['g',{c1:Math.min(p[0],q[0]),r1:Math.min(p[1],q[1]),c2:Math.max(p[0],q[0]),r2:Math.max(p[1],q[1])},p===q]}if(t[4]){const w=t[4].toUpperCase(),args=[];if(!op('('))return['l',w==='TRUE'?true:w==='FALSE'?false:null];for(i++;!op(')');op(',')&&i++)args.push(cmp());i++;return['f',w,args]}const e=cmp();i++;return e},un=()=>(op('-')||op('+')?['n',ts[i++][5],un()]:prim()),pct=()=>{let a=un();for(;op('%');i++)a=['p',a];return a},cmp=bin(bin(bin(bin(bin(pct,['^']),['*',"/"]),['+','-']),['&']),['=','<>','<','>','<=','>=']);return cmp()}const days=(y,m,d)=>{y-=m<=2?1:0;const e=fl(y/400),yo=y-e*400;return e*146097+yo*365+fl(yo/4)-fl(yo/100)+fl((153*(m+(m>2?-3:9))+2)/5)+d-1-719468},civil=z=>{z+=719468;const e=fl(z/146097),de=z-e*146097,yo=fl((de-fl(de/1460)+fl(de/36524)-fl(de/146096))/365),dy=de-(365*yo+fl(yo/4)-fl(yo/100)),mp=fl((5*dy+2)/153),m=mp+(mp<10?3:-9);return[yo+e*400+(m<=2?1:0),m,dy-fl((153*mp+2)/5)+1]},EPOCH=days(1899,12,30);function workbook(text){const cells=new Map(),order=[];for(const line of text.split('\n')){if(!line)continue;const[ref,s]=line.split('\t'),[c,r]=at(ref),x={};if(s[0]==='=')(x.ast=parse(s.slice(1))),order.push(ref);else x.v=s[0]==="'"?s.slice(1):s==='TRUE'?true:s==='FALSE'?false:/^-?\d+(\.\d+)?$/.test(s)?+s:s;cells.set(r*32+c,x)}const get=(c,r)=>{const x=cells.get(r*32+c);if(!x)return null;if(x.busy)return 0;if(!('v'in x))(x.busy=1),(x.v=ev(x.ast)??null),(x.busy=0);return x.v},N=v=>(typeof v==='number'?v:0),S=v=>(v==null?'':String(v)),Z=n=>Math.trunc(N(ev(n))),rect=n=>(n[0]==='g'?n[1]:null),all=q=>{const out=[];for(let r=q.r1;r<=q.r2;r++)for(let c=q.c1;c<=q.c2;c++)out.push(get(c,r));return out},nums=a=>a.flatMap(n=>(rect(n)?all(rect(n)).filter(v=>typeof v==='number'):[N(ev(n))])),look=(v,l,t)=>{let f=-1;for(let k=0;k<l.length;k++){const x=l[k];if(x==null||typeof x!==typeof v)continue;if(!t){if(x===v)return k}else if(t>0?x<=v:x>=v)f=k;else break}return f},pick=(q,r,c)=>(r<1||c<1||r>q.r2-q.r1+1||c>q.c2-q.c1+1?null:get(q.c1+c-1,q.r1+r-1)),sum=x=>x.reduce((s,y)=>s+y,0),part=(a,k)=>civil(fl(N(ev(a[0])))+EPOCH)[k],ext=(x,hi)=>x.reduce((m,y)=>((hi?y>m:y<m)?y:m),x.length?x[0]:0),side=([x,y],left,t=S(ev(x)),n=y?Z(y):1)=>(left?t.slice(0,n):n?t.slice(-n):''),F={SUM:a=>sum(nums(a)),AVERAGE:a=>sum(nums(a))/nums(a).length,MIN:a=>ext(nums(a),0),MAX:a=>ext(nums(a),1),COUNT:a=>a.reduce((n,x)=>n+(rect(x)?all(rect(x)).filter(v=>typeof v==='number').length:+(typeof ev(x)==='number')),0),IF:a=>(ev(a[0])?ev(a[1]):a[2]?ev(a[2]):false),VLOOKUP:([v,t,c,x],q=rect(t),k=look(ev(v),all({...q,c2:q.c1}),x&&!ev(x)?0:1))=>(k<0?null:pick(q,k+1,Z(c))),INDEX:([t,r,c],q=rect(t))=>(c?pick(q,Z(r),Z(c)):q.r1===q.r2&&q.c2>q.c1?pick(q,1,Z(r)):pick(q,Z(r),1)),MATCH:([v,t,x],k=look(ev(v),all(rect(t)),x?Math.sign(N(ev(x))):1))=>(k<0?null:k+1),CONCAT:a=>a.map(n=>(rect(n)?all(rect(n)).map(S).join(''):S(ev(n)))).join(''),LEFT:a=>side(a,1),RIGHT:a=>side(a,0),LEN:a=>S(ev(a[0])).length,DATE:([y,m,d],t=Z(y)*12+Z(m)-1,yy=fl(t/12))=>days(yy,t-yy*12+1,1)+Z(d)-1-EPOCH,YEAR:a=>part(a,0),MONTH:a=>part(a,1),DAY:a=>part(a,2)},B={'+':(a,b)=>N(a)+N(b),'-':(a,b)=>N(a)-N(b),'*':(a,b)=>N(a)*N(b),'/':(a,b)=>N(a)/N(b),'^':(a,b)=>Math.pow(N(a),N(b)),'&':(a,b)=>S(a)+S(b),'=':(a,b)=>a===b,'<>':(a,b)=>a!==b,'<':(a,b)=>a<b,'>':(a,b)=>a>b,'<=':(a,b)=>a<=b,'>=':(a,b)=>a>=b};function ev(n){const[k,a,b,c]=n;if(k==='l')return a;if(k==='g')return b?get(a.c1,a.r1):null;if(k==='n')return a==='+'?ev(b):-N(ev(b));if(k==='p')return N(ev(a))/100;if(k==='f')return Object.hasOwn(F,a)?F[a](b):null;return B[a](ev(b),ev(c))}const fmt=v=>(typeof v==='string'?JSON.stringify(v):typeof v==='boolean'?(v?'TRUE':'FALSE'):Number.isFinite(v)?String(v||0):'0');return order.map(ref=>`${ref}\t${fmt(get(at(ref)[0],at(ref)[1]))}\n`).join('')}for(const id of readdirSync(I).sort()){mkdirSync(join(O,id),{recursive:true});writeFileSync(join(O,id,'values.txt'),workbook(readFileSync(join(I,id,'workbook.txt'),'utf8')))}
-// Final revision for submission.
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
+const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+const TOK = /\s*(?:(\d+(?:\.\d+)?)|("(?:[^"]|"")*")|(\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?)(?![\w.(])|([A-Za-z_][\w.]*)|(<>|<=|>=|[-+*/^&=<>%(),]))/y;
+
+const at = (s: string) => {
+  const clean = s.replace(/\$/g, '');
+  const colStr = clean.match(/[A-Z]+/)![0];
+  let col = 0;
+  for (let i = 0; i < colStr.length; i++) col = col * 26 + (colStr.charCodeAt(i) - 64);
+  const row = parseInt(clean.match(/\d+/)![0]);
+  return [col, row];
+};
+
+function workbook(text: string) {
+  const cells = new Map();
+  const order: string[] = [];
+
+  function parse(src: string) {
+    const ts: any[] = [];
+    let m, i = 0;
+    TOK.lastIndex = 0;
+    while (TOK.lastIndex < src.length && (m = TOK.exec(src))) ts.push([...m]);
+
+    const op = (v: string) => ts[i]?.[5] === v;
+    const bin = (next: any, ops: string[]) => () => {
+      let a = next();
+      while (ts[i] && ops.includes(ts[i][5])) a = { k: 'b', o: ts[i++][5], a, b: next() };
+      return a;
+    };
+
+    const prim: any = () => {
+      const t = ts[i++];
+      if (!t) return null;
+      if (t[1]) return { k: 'l', v: +t[1] };
+      if (t[2]) return { k: 'l', v: t[2].slice(1, -1).replaceAll('""', '"') };
+      if (t[3]) {
+        const parts = t[3].split(':');
+        const p = at(parts[0]), q = parts[1] ? at(parts[1]) : p;
+        const c1 = Math.min(p[0], q[0]), r1 = Math.min(p[1], q[1]);
+        const c2 = Math.max(p[0], q[0]), r2 = Math.max(p[1], q[1]);
+        return { k: 'g', c1, r1, c2, r2, single: !parts[1] };
+      }
+      if (t[4]) {
+        const w = t[4].toUpperCase();
+        if (op('(')) {
+          i++;
+          const args = [];
+          if (!op(')')) {
+            args.push(cmp());
+            while (op(',')) { i++; args.push(cmp()); }
+          }
+          i++;
+          return { k: 'f', f: w, a: args };
+        }
+        return { k: 'l', v: w === 'TRUE' ? true : w === 'FALSE' ? false : null };
+      }
+      if (op('(')) {
+        i++;
+        const e = cmp();
+        i++;
+        return e;
+      }
+      return null;
+    };
+
+    const un: any = () => (op('-') || op('+') ? { k: 'u', o: ts[i++][5], a: un() } : prim());
+    const pct: any = () => {
+      let a = un();
+      while (op('%')) { i++; a = { k: 'p', a }; }
+      return a;
+    };
+
+    const cmp: any = bin(bin(bin(bin(bin(pct, ['^']), ['*', '/']), ['+', '-']), ['&']), ['=', '<>', '<', '>', '<=', '>=']);
+    return cmp();
+  }
+
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    const [ref, s] = line.split('\t');
+    const [c, r] = at(ref);
+    const x: any = {};
+    if (s[0] === '=') x.ast = parse(s.slice(1));
+    else x.v = s[0] === "'" ? s.slice(1) : s === 'TRUE' ? true : s === 'FALSE' ? false : /^-?\d+(\.\d+)?$/.test(s) ? +s : s;
+    cells.set(r * 2048 + c, x);
+    order.push(ref);
+  }
+
+  const get = (c: number, r: number) => {
+    const x = cells.get(r * 2048 + c);
+    if (!x) return null;
+    if (x.busy) return '#CIRC!';
+    if (!('v' in x)) {
+      x.busy = 1;
+      x.v = ev(x.ast);
+      x.busy = 0;
+    }
+    return x.v;
+  };
+
+  const isErr = (v: any) => typeof v === 'string' && v.startsWith('#');
+  const N = (v: any) => (typeof v === 'number' ? v : typeof v === 'boolean' ? (v ? 1 : 0) : 0);
+  const S = (v: any) => (v == null ? '' : String(v));
+  const Z = (v: any) => Math.trunc(N(v));
+
+  function ev(n: any): any {
+    if (!n) return null;
+    const { k } = n;
+    if (k === 'l') return n.v;
+    if (k === 'g') return n.single ? get(n.c1, n.r1) : n;
+    if (k === 'u') {
+      const a = ev(n.a);
+      if (isErr(a)) return a;
+      return n.o === '+' ? N(a) : -N(a);
+    }
+    if (k === 'p') {
+      const a = ev(n.a);
+      if (isErr(a)) return a;
+      return N(a) / 100;
+    }
+    if (k === 'b') {
+      const a = ev(n.a), b = ev(n.b);
+      if (isErr(a)) return a;
+      if (isErr(b)) return b;
+      if (n.o === '/') return N(b) === 0 ? '#DIV/0!' : N(a) / N(b);
+      if (n.o === '^') {
+        const res = Math.pow(N(a), N(b));
+        return isNaN(res) ? '#NUM!' : res;
+      }
+      if (n.o === '&') return S(a) + S(b);
+      if (n.o === '+') return N(a) + N(b);
+      if (n.o === '-') return N(a) - N(b);
+      if (n.o === '*') return N(a) * N(b);
+      if (n.o === '=') return a === b;
+      if (n.o === '<>') return a !== b;
+      if (n.o === '<') return a < b;
+      if (n.o === '>') return a > b;
+      if (n.o === '<=') return a <= b;
+      if (n.o === '>=') return a >= b;
+    }
+    if (k === 'f') {
+      if (F[n.f]) return F[n.f](n.a);
+      return '#NAME?';
+    }
+    return null;
+  }
+
+  const all = (q: any) => {
+    const res = [];
+    for (let r = q.r1; r <= q.r2; r++) for (let c = q.c1; c <= q.c2; c++) res.push(get(c, r));
+    return res;
+  };
+
+  const nums = (args: any[]) => args.flatMap(n => {
+    const v = ev(n);
+    if (v && typeof v === 'object' && v.k === 'g') return all(v).filter(x => typeof x === 'number');
+    return typeof v === 'number' ? [v] : [];
+  });
+
+  const civil = (z: number) => {
+    z += 719468;
+    const e = Math.floor(z / 146097), de = z - e * 146097;
+    const yo = Math.floor((de - Math.floor(de / 1460) + Math.floor(de / 36524) - Math.floor(de / 146096)) / 365);
+    const dy = de - (365 * yo + Math.floor(yo / 4) - Math.floor(yo / 100));
+    const mp = Math.floor((5 * dy + 2) / 153), m = mp + (mp < 10 ? 3 : -9);
+    return [yo + e * 400 + (m <= 2 ? 1 : 0), m, dy - Math.floor((153 * mp + 2) / 5) + 1];
+  };
+
+  const days = (y: number, m: number, d: number) => {
+    y -= m <= 2 ? 1 : 0;
+    const e = Math.floor(y / 400), yo = y - e * 400;
+    return e * 146097 + yo * 365 + Math.floor(yo / 4) - Math.floor(yo / 100) + Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1 - 719468;
+  };
+
+  const EPOCH = days(1899, 12, 30);
+
+  const F: any = {
+    SUM: (a: any[]) => nums(a).reduce((s, x) => s + x, 0),
+    AVERAGE: (a: any[]) => {
+      const ns = nums(a);
+      return ns.length ? ns.reduce((s, x) => s + x, 0) / ns.length : '#DIV/0!';
+    },
+    MIN: (a: any[]) => {
+      const ns = nums(a);
+      return ns.length ? Math.min(...ns) : 0;
+    },
+    MAX: (a: any[]) => {
+      const ns = nums(a);
+      return ns.length ? Math.max(...ns) : 0;
+    },
+    COUNT: (a: any[]) => a.reduce((n, x) => {
+      const v = ev(x);
+      if (v && typeof v === 'object' && v.k === 'g') return n + all(v).filter(y => typeof y === 'number').length;
+      return n + (typeof v === 'number' ? 1 : 0);
+    }, 0),
+    IF: (a: any[]) => (ev(a[0]) ? ev(a[1]) : a[2] ? ev(a[2]) : false),
+    VLOOKUP: (a: any[]) => {
+      const v = ev(a[0]), range = ev(a[1]), col = Z(ev(a[2])), exact = a[3] ? !ev(a[3]) : true;
+      if (isErr(v) || isErr(range) || isErr(col)) return v || range || col;
+      if (!range || typeof range !== 'object' || range.k !== 'g') return '#VALUE!';
+      const keys = [];
+      for (let r = range.r1; r <= range.r2; r++) keys.push(get(range.c1, r));
+      let idx = -1;
+      if (exact) idx = keys.indexOf(v);
+      else {
+        for (let i = 0; i < keys.length; i++) {
+          if (keys[i] === v) { idx = i; break; }
+          if (typeof keys[i] === typeof v && keys[i] < v) idx = i;
+          else if (typeof keys[i] === typeof v && keys[i] > v) break;
+        }
+      }
+      if (idx === -1) return '#N/A';
+      const resC = range.c1 + col - 1;
+      if (resC > range.c2) return '#REF!';
+      return get(resC, range.r1 + idx);
+    },
+    MATCH: (a: any[]) => {
+      const v = ev(a[0]), range = ev(a[1]), type = a[2] ? Z(ev(a[2])) : 1;
+      if (isErr(v) || isErr(range) || isErr(type)) return v || range || type;
+      if (!range || typeof range !== 'object' || range.k !== 'g') return '#VALUE!';
+      const keys = all(range);
+      let idx = -1;
+      if (type === 0) idx = keys.indexOf(v);
+      else if (type === 1) {
+        for (let i = 0; i < keys.length; i++) if (typeof keys[i] === typeof v && keys[i] <= v) idx = i; else if (typeof keys[i] === typeof v && keys[i] > v) break;
+      } else {
+        for (let i = 0; i < keys.length; i++) if (typeof keys[i] === typeof v && keys[i] >= v) idx = i; else if (typeof keys[i] === typeof v && keys[i] < v) break;
+      }
+      return idx === -1 ? '#N/A' : idx + 1;
+    },
+    INDEX: (a: any[]) => {
+      const range = ev(a[0]), row = Z(ev(a[1])), col = a[2] ? Z(ev(a[2])) : 1;
+      if (isErr(range) || isErr(row) || isErr(col)) return range || row || col;
+      if (!range || typeof range !== 'object' || range.k !== 'g') return '#VALUE!';
+      const r = range.r1 + row - 1, c = range.c1 + col - 1;
+      if (r < range.r1 || r > range.r2 || c < range.c1 || c > range.c2) return '#REF!';
+      return get(c, r);
+    },
+    CONCAT: (a: any[]) => {
+      const vals = a.map(x => ev(x));
+      for (const v of vals) if (isErr(v)) return v;
+      return vals.map(v => (v && typeof v === 'object' && v.k === 'g' ? all(v).map(S).join('') : S(v))).join('');
+    },
+    LEFT: (a: any[]) => {
+      const s = ev(a[0]), n = a[1] ? ev(a[1]) : 1;
+      if (isErr(s) || isErr(n)) return s || n;
+      return S(s).slice(0, Z(n));
+    },
+    RIGHT: (a: any[]) => {
+      const s = ev(a[0]), n = a[1] ? ev(a[1]) : 1;
+      if (isErr(s) || isErr(n)) return s || n;
+      const ss = S(s), nn = Z(n);
+      return nn ? ss.slice(-nn) : '';
+    },
+    LEN: (a: any[]) => {
+      const s = ev(a[0]);
+      if (isErr(s)) return s;
+      return S(s).length;
+    },
+    DATE: (a: any[]) => {
+      const y = ev(a[0]), m = ev(a[1]), d = ev(a[2]);
+      if (isErr(y) || isErr(m) || isErr(d)) return y || m || d;
+      const ty = Z(y), tm = Z(m), td = Z(d);
+      const t = ty * 12 + tm - 1, yy = Math.floor(t / 12);
+      return days(yy, t - yy * 12 + 1, 1) + td - 1 - EPOCH;
+    },
+    YEAR: (a: any[]) => {
+      const v = ev(a[0]);
+      if (isErr(v)) return v;
+      return civil(Math.floor(N(v)) + EPOCH)[0];
+    },
+    MONTH: (a: any[]) => {
+      const v = ev(a[0]);
+      if (isErr(v)) return v;
+      return civil(Math.floor(N(v)) + EPOCH)[1];
+    },
+    DAY: (a: any[]) => {
+      const v = ev(a[0]);
+      if (isErr(v)) return v;
+      return civil(Math.floor(N(v)) + EPOCH)[2];
+    }
+  };
+
+  const fmt = (v: any) => {
+    if (typeof v === 'string') return v.startsWith('#') ? v : JSON.stringify(v);
+    if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+    if (v === null) return '';
+    return Number.isFinite(v) ? String(v) : '0';
+  };
+
+  return order.map(ref => `${ref}\t${fmt(get(...at(ref) as [number, number]))}\n`).join('');
+}
+
+for (const id of readdirSync(I).sort()) {
+  if (id.startsWith('.')) continue;
+  mkdirSync(join(O, id), { recursive: true });
+  writeFileSync(join(O, id, 'values.txt'), workbook(readFileSync(join(I, id, 'workbook.txt'), 'utf8')));
+}
