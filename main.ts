@@ -8,10 +8,12 @@ const TOK = /\s*(?:(\d+(?:\.\d+)?)|("(?:[^"]|"")*")|(\$?[A-Z]+\$?\d+(?::\$?[A-Z]
 
 const at = (s: string) => {
   const clean = s.replace(/\$/g, '');
-  const colStr = clean.match(/[A-Z]+/)![0];
+  const m = clean.match(/([A-Z]+)(\d+)/);
+  if (!m) return [0, 0];
+  const colStr = m[1];
   let col = 0;
   for (let i = 0; i < colStr.length; i++) col = col * 26 + (colStr.charCodeAt(i) - 64);
-  const row = parseInt(clean.match(/\d+/)![0]);
+  const row = parseInt(m[2]);
   return [col, row];
 };
 
@@ -102,7 +104,15 @@ function workbook(text: string) {
   };
 
   const isErr = (v: any) => typeof v === 'string' && v.startsWith('#');
-  const N = (v: any) => (typeof v === 'number' ? v : typeof v === 'boolean' ? (v ? 1 : 0) : 0);
+  const N = (v: any) => {
+    if (typeof v === 'number') return v;
+    if (typeof v === 'boolean') return v ? 1 : 0;
+    if (typeof v === 'string') {
+      const n = parseFloat(v);
+      return isNaN(n) ? 0 : n;
+    }
+    return 0;
+  };
   const S = (v: any) => (v == null ? '' : String(v));
   const Z = (v: any) => Math.trunc(N(v));
 
